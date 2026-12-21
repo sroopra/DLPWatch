@@ -1,15 +1,36 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-app="DLPWatch.app"
-cache="${DLPWATCH_BUILD_CACHE:-$(mktemp -d "${TMPDIR:-/tmp}/dlpwatch.XXXXXXXX")}"
-mkdir -p "$cache/Modules"
-opts=(-swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "$cache/Modules")
-xcrun swiftc "${opts[@]}" Sources/Monitor.swift Tests/main.swift -o "$cache/tests"
-"$cache/tests"
-mkdir -p "$app/Contents/MacOS"
-plutil -lint Info.plist
-cp Info.plist "$app/Contents/"
-xcrun swiftc "${opts[@]}" -O Sources/Monitor.swift Sources/main.swift -o "$app/Contents/MacOS/DLPWatch" -lsqlite3
-codesign --force --sign - --timestamp=none "$app"
-echo "Built $app"
+
+app="${DLPWATCH_BUILD_DIR:-.}/DLPWatch.app"
+work=$(mktemp -d "${TMPDIR:-/tmp}/dlpwatch-build.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+modules="${DLPWATCH_BUILD_CACHE:-$work}/Modules"
+mkdir -p "$modules"
+# Swift records absolute module paths, so normalize reused caches.
+modules=$(cd "$modules" && pwd -P)
+plutil -lint Info.plist Resources/PrivacyInfo.xcprivacy
+[[ -s Resources/AppIcon.icns ]] || { echo "Missing app icon" >&2; exit 1; }
+minimum=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
+opts=(-swift-version 5 -module-cache-path "$modules")
+
+# Run the synthetic suite natively, even when building the other CPU slice.
+core=(Sources/Monitor.swift Sources/Preferences.swift Sources/WatchModel.swift)
+xcrun swiftc "${opts[@]}" -target "$(uname -m)-apple-macosx$minimum" \
+    "${core[@]}" Tests/*.swift -o "$work/tests" -lsqlite3
+"$work/tests"
+
+for arch in arm64 x86_64; do
+    xcrun swiftc "${opts[@]}" -target "$arch-apple-macosx$minimum" -O \
+        -module-name DLPWatch Sources/*.swift -o "$work/$arch" -lsqlite3
+done
+
+binary="$app/Contents/MacOS/DLPWatch"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp -X Info.plist "$app/Contents/"
+cp -X Resources/AppIcon.icns Resources/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
+xcrun lipo -create "$work/arm64" "$work/x86_64" -output "$binary"
+for arch in arm64 x86_64; do xcrun lipo "$binary" -verify_arch "$arch"; done
+codesign --force --sign - --timestamp=none --options runtime "$app"
+codesign --verify --strict --all-architectures "$app"
+echo "Built $app (Apple silicon and Intel)"

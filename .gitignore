@@ -9,6 +9,12 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 *.zip
+dist/
+*.dmg
+*.dmg.sha256
+*.p12
+*.p8
+*.keychain-db
 
 # Local state and diagnostic data
 watch-v*.json

@@ -1,12 +1,12 @@
 import Foundation
 import SQLite3
 
-private struct TestFailure: Error, CustomStringConvertible {
+struct TestFailure: Error, CustomStringConvertible {
     let description: String
     init(_ text: String) { description = text }
 }
 
-private func check(_ condition: Bool, _ message: String) throws {
+func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw TestFailure(message) }
 }
 
@@ -15,7 +15,67 @@ private func expectFailure(_ message: String, _ operation: () throws -> Void) th
     throw TestFailure(message)
 }
 
-private func runTests() throws {
+private func testMarkerTimestamps() throws {
+    let epoch = Date(timeIntervalSince1970: 0)
+    let fractional = epoch.addingTimeInterval(0.125)
+    try check(FindingSort.markerDate("1970-01-01 00:00:00") == epoch, "SQLite dates must use UTC")
+    try check(FindingSort.markerDate("1970-01-01 00:00:00.125") == fractional, "Lost SQLite fraction")
+    try check(FindingSort.markerDate("1970-01-01T00:00:00.1250000Z") == fractional, "Lost ISO fraction")
+    try check(FindingSort.markerDate("1970-01-01T01:30:00.125+01:30") == fractional, "Wrong positive offset")
+    try check(FindingSort.markerDate("1969-12-31T23:00:00.125-0100") == fractional, "Wrong negative offset")
+    try check(FindingSort.markerDate("2024-02-29T00:00:00Z") != nil, "Leap day rejected")
+    for invalid in ["", "unknown", "2025-02-29 12:00:00", "2024-02-29 24:00:00",
+                    "2024-02-29T12:00:00Zjunk", "2024-02-29T12:00:00+00:60"] {
+        try check(FindingSort.markerDate(invalid) == nil, "Accepted invalid marker date \(invalid)")
+    }
+}
+
+private func testDateSorting() throws {
+    func hit(_ key: String, _ date: String) -> Finding {
+        Finding(key: key, path: "", label: "", confidence: 80, count: 1, markerTime: date)
+    }
+    let findings = [
+        hit("g", "2024-01-01 00:00:00.100"), hit("b", "2024-01-01 00:00:00.900"),
+        hit("e", ""), hit("a", "2024-01-01T01:00:00.1+01:00"),
+        hit("z", "2024-01-01T00:00:00.5Z"), hit("d", "unknown")
+    ]
+    var state = WatchState()
+    for (key, time) in [("b", 10.0), ("a", 20.0), ("g", 20.0), ("d", 30.0)] {
+        state.active[key] = .init(count: 1, unread: true, detected: Date(timeIntervalSince1970: time))
+    }
+    state.active["z"] = .init(count: 1, unread: false, detected: nil)
+
+    func keys(_ order: FindingSort) -> [String] {
+        order.sorted(findings, state: state).map(\.key)
+    }
+    try check(keys(.markerNewest) == ["b", "z", "a", "g", "d", "e"], "Newest marker order is incorrect")
+    try check(keys(.markerOldest) == ["a", "g", "z", "b", "d", "e"], "Oldest marker order is incorrect")
+    try check(keys(.seenNewest) == ["d", "a", "g", "b", "z", "e"], "Newest seen order is incorrect")
+    try check(keys(.seenOldest) == ["b", "a", "g", "d", "z", "e"], "Oldest seen order is incorrect")
+}
+
+private func testPreferences() throws {
+    let suite = "DLPWatch.Tests.\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suite) else { throw TestFailure("Could not isolate preferences") }
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let prefs = Preferences(defaults: defaults)
+    try check(prefs.interval == .seconds30 && prefs.sort == .markerNewest, "Unexpected first-launch settings")
+
+    prefs.sort = .seenOldest
+    prefs.interval = .minutes15
+    let restored = Preferences(defaults: defaults)
+    try check(restored.sort == .seenOldest && restored.interval.rawValue == 900, "Settings did not persist")
+    prefs.interval = .manual
+    try check(restored.interval == .manual, "Manual refresh was treated as a missing preference")
+
+    defaults.set("unknown", forKey: "findingSort")
+    defaults.set(-1, forKey: "refreshIntervalSeconds")
+    try check(prefs.interval == .seconds30 && prefs.sort == .markerNewest, "Unknown settings must fall back")
+    defaults.set(false, forKey: "refreshIntervalSeconds")
+    try check(prefs.interval == .seconds30, "Malformed preference disabled automatic checks")
+}
+
+private func testReaderAndState() throws {
     let fm = FileManager.default
     let dir = fm.temporaryDirectory.appendingPathComponent("DLPWatch-\(UUID().uuidString)")
     try fm.createDirectory(at: dir, withIntermediateDirectories: false,
@@ -124,8 +184,12 @@ private func runTests() throws {
 }
 
 do {
-    try runTests()
-    print("PASS: synthetic DLP reader and notification state tests")
+    try testReaderAndState()
+    try testMarkerTimestamps()
+    try testDateSorting()
+    try testPreferences()
+    try testWatchModel()
+    print("PASS: synthetic DLP reader, notification state, date sorting, preferences and refresh scheduling tests")
 } catch {
     fputs("FAIL: \(error)\n", stderr)
     exit(1)

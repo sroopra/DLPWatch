@@ -1,0 +1,166 @@
+name: Build and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Test and package for macOS
+    if: github.event.deleted != true
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.app.outputs.version }}
+      commit: ${{ steps.app.outputs.commit }}
+      notarized: ${{ steps.signing.outputs.enabled || 'false' }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the release version
+        id: app
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Release tags must match the app version in Info.plist (v$version)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare optional Developer ID signing for a release tag
+        id: signing
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          REQUIRE_SIGNING: ${{ vars.DLPWATCH_REQUIRE_SIGNING }}
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -u
+          if [[ "${REQUIRE_SIGNING:-false}" == false && -z "$CERTIFICATE$CERT_PASSWORD$APPLE_ID$TEAM_ID$APP_PASSWORD" ]]; then
+            echo "::notice::No signing credentials configured. This release will be ad hoc and unnotarized."
+            exit 0
+          fi
+          : "${CERTIFICATE:?Missing APPLE_CERTIFICATE_BASE64}"
+          : "${CERT_PASSWORD:?Missing APPLE_CERTIFICATE_PASSWORD}"
+          : "${APPLE_ID:?Missing APPLE_ID}"
+          : "${TEAM_ID:?Missing APPLE_TEAM_ID}"
+          : "${APP_PASSWORD:?Missing APPLE_APP_SPECIFIC_PASSWORD}"
+
+          umask 077
+          cert="$RUNNER_TEMP/developer-id.p12"
+          keychain="$RUNNER_TEMP/dlpwatch.keychain-db"
+          trap 'rm -f "$cert"' EXIT
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$cert"
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$cert" -k "$keychain" -P "$CERT_PASSWORD" -f pkcs12 -x -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2}')
+          if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+            echo "::error::Provide exactly one valid Developer ID Application identity in the certificate file."
+            exit 1
+          fi
+          xcrun notarytool store-credentials dlpwatch --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD"
+          {
+            echo "DLPWATCH_SIGN_IDENTITY=$identity"
+            echo "DLPWATCH_NOTARY_PROFILE=dlpwatch"
+            echo "DLPWATCH_KEYCHAIN_PATH=$keychain"
+          } >> "$GITHUB_ENV"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run synthetic tests and build the universal disk image
+        run: ./package.sh
+
+      - name: Remove the temporary release keychain
+        if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          keychain="$RUNNER_TEMP/dlpwatch.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
+
+      - name: Verify the disk image checksum
+        working-directory: dist
+        env:
+          VERSION: ${{ steps.app.outputs.version }}
+        run: shasum -a 256 "DLPWatch-$VERSION.dmg" | cmp - "DLPWatch-$VERSION.dmg.sha256"
+
+      - name: Upload the disk image and checksum
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DLPWatch-${{ steps.app.outputs.version }}-macOS-${{ github.run_attempt }}
+          path: |
+            dist/DLPWatch-${{ steps.app.outputs.version }}.dmg
+            dist/DLPWatch-${{ steps.app.outputs.version }}.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Publish to GitHub Releases
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+
+      - name: Confirm the tag and publish the verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          NOTARIZED: ${{ needs.build.outputs.notarized }}
+        run: |
+          image="DLPWatch-$VERSION.dmg"
+          sha256sum "$image" | cmp - "$image.sha256"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current" != "$COMMIT" ]]; then
+            echo "::error::The tag changed after the build began."
+            exit 1
+          fi
+          if [[ "$NOTARIZED" == true ]]; then
+            signing="Signed with Developer ID and notarized by Apple."
+          else
+            signing="Ad hoc signature only. This build has no Apple notarization. Gatekeeper may block it. Follow your organization's policy and [Apple’s guidance](https://support.apple.com/en-us/102445)."
+          fi
+          gh release create "$GITHUB_REF_NAME" "$image" "$image.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "DLP Watch $VERSION" --notes-file - <<EOF
+          For macOS 14 or later on Apple silicon and Intel. Monitoring requires a readable, compatible local Microsoft DLP store.
+
+          $signing
+
+          1. Download \`$image\` and \`$image.sha256\` into the same folder.
+          2. In that folder, run \`shasum -a 256 -c $image.sha256\` and check for \`OK\`.
+          3. Quit any running copy, open the disk image, drag DLPWatch to Applications and eject the disk image.
+          4. Launch DLPWatch from Applications. Look for its shield in the menu bar.
+          EOF
