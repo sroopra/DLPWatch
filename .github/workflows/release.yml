@@ -6,13 +6,18 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Retry an unpublished version tag from main (leave blank for a test build)"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
 
 defaults:
   run:
@@ -27,28 +32,51 @@ jobs:
     outputs:
       version: ${{ steps.app.outputs.version }}
       commit: ${{ steps.app.outputs.commit }}
+      tag: ${{ steps.app.outputs.tag }}
       notarized: ${{ steps.signing.outputs.enabled || 'false' }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.release_tag && '0' || '1' }}
 
-      - name: Check the release version
+      - name: Select and validate the release source
         id: app
+        env:
+          RETRY_TAG: ${{ inputs.release_tag }}
         run: |
+          tag=""
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$RETRY_TAG" ]]; then
+            # Use the current workflow to retry without moving a published Git tag.
+            if [[ "$GITHUB_REF" != refs/heads/main || ! "$RETRY_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+              echo "::error::Select main and supply a version tag such as v1.1."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "refs/tags/$RETRY_TAG" HEAD; then
+              echo "::error::The requested tag must exist on main."
+              exit 1
+            fi
+            git switch --detach "refs/tags/$RETRY_TAG"
+            tag="$RETRY_TAG"
+          fi
           version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
+          if [[ -n "$tag" && "$tag" != "v$version" ]]; then
             echo "::error::Release tags must match the app version in Info.plist (v$version)."
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Prepare optional Developer ID signing for a release tag
         id: signing
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: steps.app.outputs.tag != ''
         env:
           REQUIRE_SIGNING: ${{ vars.DLPWATCH_REQUIRE_SIGNING }}
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
@@ -98,7 +126,7 @@ jobs:
         run: ./package.sh
 
       - name: Remove the temporary release keychain
-        if: always() && github.event_name == 'push' && github.ref_type == 'tag'
+        if: always() && steps.app.outputs.tag != ''
         run: |
           keychain="$RUNNER_TEMP/dlpwatch.keychain-db"
           if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
@@ -124,7 +152,7 @@ jobs:
   release:
     name: Publish to GitHub Releases
     needs: build
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: needs.build.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -137,13 +165,14 @@ jobs:
       - name: Confirm the tag and publish the verified files
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           COMMIT: ${{ needs.build.outputs.commit }}
           NOTARIZED: ${{ needs.build.outputs.notarized }}
         run: |
           image="DLPWatch-$VERSION.dmg"
           sha256sum "$image" | cmp - "$image.sha256"
-          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
           if [[ "$current" != "$COMMIT" ]]; then
             echo "::error::The tag changed after the build began."
             exit 1
@@ -153,7 +182,7 @@ jobs:
           else
             signing="Ad hoc signature only. This build has no Apple notarization. Gatekeeper may block it. Follow your organization's policy and [Apple’s guidance](https://support.apple.com/en-us/102445)."
           fi
-          gh release create "$GITHUB_REF_NAME" "$image" "$image.sha256" \
+          gh release create "$TAG" "$image" "$image.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "DLP Watch $VERSION" --notes-file - <<EOF
           For macOS 14 or later on Apple silicon and Intel. Monitoring requires a readable, compatible local Microsoft DLP store.
 

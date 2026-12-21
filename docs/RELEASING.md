@@ -12,7 +12,7 @@ The default output uses an ad hoc signature and has no Apple notarization. For a
 
 ## GitHub Actions
 
-[Build and release](../.github/workflows/release.yml) runs on branch pushes, pull requests, manual dispatches and pushes of tags beginning with `v`. The macOS job builds and verifies the DMG and uploads it with the checksum as a 14-day Actions artifact. Branch, PR and manual builds use ad hoc signing.
+[Build and release](../.github/workflows/release.yml) runs on branch pushes, pull requests, manual dispatches and pushes of tags beginning with `v`. The macOS job builds and verifies the DMG and uploads it with the checksum as a 14-day Actions artifact. Branch, PR and ordinary manual builds use ad hoc signing.
 
 A matching version tag push also triggers a separate publish job. This job verifies the checksum and tag commit and publishes the two files to GitHub Releases. It has repository contents write permission. The build job has read permission. The repository stays private.
 
@@ -20,6 +20,8 @@ A matching version tag push also triggers a separate publish job. This job verif
 2. Run `./package.sh`, review the changes and get the branch and main builds green.
 3. Tag the tested commit on main. For example, for version 1.2 run `git tag -a v1.2 -m "DLP Watch 1.2"` followed by `git push origin refs/tags/v1.2`. A mismatched tag fails the build.
 4. Verify the published release's signing notice. Download both files, check the hash and test a clean installation before wider distribution.
+
+If publication failed before a release was created, run **Build and release** from **main** and enter the existing tag in **release_tag**. This uses the current workflow to rebuild the original tagged source and publish it. The tag must point to a commit on main and match the app version. Leave the field empty for a test build. An existing release will not be overwritten.
 
 ## Optional Apple notarization
 
