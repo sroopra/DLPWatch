@@ -1,0 +1,26 @@
+# macOS and local build products
+.DS_Store
+._*
+*.app/
+*.dSYM/
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.zip
+
+# Local state and diagnostic data
+watch-v*.json
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+*.log.*
+*.log[0-9]*
+*.trace
+.env
+.env.*
