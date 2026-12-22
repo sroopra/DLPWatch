@@ -29,6 +29,7 @@ binary="$app/Contents/MacOS/DLPWatch"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp -X Info.plist "$app/Contents/"
 cp -X Resources/AppIcon.icns Resources/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
+cp -X LICENSE "$app/Contents/Resources/LICENSE.txt"
 xcrun lipo -create "$work/arm64" "$work/x86_64" -output "$binary"
 for arch in arm64 x86_64; do xcrun lipo "$binary" -verify_arch "$arch"; done
 codesign --force --sign - --timestamp=none --options runtime "$app"

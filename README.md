@@ -55,9 +55,11 @@ Only current findings appear. Longer intervals reduce load and can miss brief ch
 
 ## Local data and verification
 
-DLP Watch opens `/Library/Application Support/Microsoft/DLP/store/xattr_sysdata.db` read-only. Microsoft can change this format. The app does not open the listed documents, read the clipboard, change DLP settings or send data over the network.
+DLP Watch reads the system-wide database at `/Library/Application Support/Microsoft/DLP/store/xattr_sysdata.db`. It opens the database read-only and does not search other locations. Monitoring works only if the signed-in user can read the store and the records use a compatible format. Microsoft can change this format.
 
-The app saves hashed file and detector identifiers, counts, unread flags and observation times in `~/Library/Application Support/DLPWatch/watch-v1.json`. It keeps filenames, paths, detection labels and matched text out of that file. Settings use macOS user defaults. Keep the menu closed when sharing your screen if filenames are sensitive. Even the count-only banner may be visible during screen sharing.
+**On a shared Mac**, DLP Watch does not filter findings by file owner. If the store contains records for multiple accounts, a user with read access may see other users' filenames, paths and detection labels. Each account keeps its own unread status, observation times and preferences.
+
+The app does not open the listed documents, read the clipboard, change DLP settings or send data over the network. It saves hashed file and detector identifiers, counts, unread flags and observation times in `~/Library/Application Support/DLPWatch/watch-v1.json`. It keeps filenames, paths, detection labels and matched text out of that file. Settings use macOS user defaults. Keep the menu closed when sharing your screen if filenames are sensitive. Even the count-only banner may be visible during screen sharing.
 
 For a one-time read-only check, run the installed executable with `--check`. This prints totals without saving state or showing alerts.
 
@@ -70,3 +72,7 @@ To build from source, run `./build.sh` with a recent Swift toolchain and macOS S
 ## Reporting a problem
 
 [Issues](https://github.com/sroopra/DLPWatch/issues) are public. Include your macOS version, DLP Watch version and steps to reproduce the problem using made-up examples. Keep real filenames, paths, findings, screenshots of live data, databases and watch history out of reports.
+
+## License
+
+DLP Watch is available under the [MIT License](LICENSE).

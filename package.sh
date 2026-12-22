@@ -70,6 +70,7 @@ for arch in arm64 x86_64; do
     xcrun lipo "$app/Contents/MacOS/DLPWatch" -verify_arch "$arch"
 done
 cmp Info.plist "$app/Contents/Info.plist"
+cmp LICENSE "$app/Contents/Resources/LICENSE.txt"
 cmp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cmp Resources/PrivacyInfo.xcprivacy "$app/Contents/Resources/PrivacyInfo.xcprivacy"
 hdiutil detach "$mounted"
