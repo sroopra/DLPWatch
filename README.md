@@ -15,14 +15,24 @@ DLP Watch is a macOS menu bar app that alerts you to new high-confidence finding
 
 ## Install on another Mac
 
-- Use an Apple silicon or Intel Mac running macOS 14 or later. Each Mac needs its own readable, compatible Microsoft DLP store. DLP Watch does not install or configure Microsoft DLP.
-- Download the DMG and its matching `.sha256` file from [Releases](https://github.com/sroopra/DLPWatch/releases). This repository is private. People without repository access need both files delivered through an approved channel.
-- **Check the signing status in the release notes.** macOS may block an ad hoc build. For managed devices, follow your organization's policy. See [Apple's guidance for safely opening apps](https://support.apple.com/en-us/102445).
+You can install DLP Watch for free without an Apple Developer account. It runs on Apple silicon and Intel Macs with macOS 14 or later. Each Mac needs its own readable, compatible Microsoft DLP store for monitoring. DLP Watch does not install or configure Microsoft DLP.
 
-1. To verify the v1.1 download, open Terminal in the folder containing both files and run `shasum -a 256 -c DLPWatch-1.1.dmg.sha256`. Check for `OK`.
-2. Quit any running copy. Open the DMG, drag **DLPWatch** to **Applications** and eject the disk image.
-3. Launch **DLPWatch** from Applications. Look for its shield in the menu bar. Launch it again after restarting or signing back in. It installs no login item.
-4. Choose **Settings → Test banner** to try an alert without creating a finding. The banner disappears after eight seconds.
+1. **Get both files.** Download the DMG and its matching `.sha256` file from the [latest release](https://github.com/sroopra/DLPWatch/releases/latest). This repository is private. If the recipient has no access, send both files through a trusted, approved channel.
+2. **Verify the download.** Save both files in the same folder. In Terminal, go to that folder (for example, run `cd ~/Downloads`) and use the checksum command from the release notes. For v1.1, run `shasum -a 256 -c DLPWatch-1.1.dmg.sha256`. Continue only if it prints `DLPWatch-1.1.dmg: OK`.
+3. **Install the app.** Quit any running copy. Open the DMG, drag **DLPWatch** to **Applications**, then eject the disk image.
+4. **Open the app.** In Finder, go to **Applications** and double-click **DLPWatch**. Look for the shield in the menu bar. If macOS blocks the first launch, see below.
+
+To try an alert, click the shield and choose **Settings → Test banner**. The banner disappears after eight seconds. Launch DLP Watch again after restarting or signing back in. It installs no login item.
+
+### If macOS can't verify DLPWatch
+
+The free v1.1 build uses an ad hoc signature and has no Apple notarization. Only use **Open Anyway** if you trust the source, the checksum passed and your organization's policy allows it. **Stop** if macOS detects malware or says the app is damaged or will harm your Mac.
+
+1. After trying to open **DLPWatch** from **Applications**, dismiss the verification warning.
+2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security**.
+3. Find the message about **DLPWatch** and click **Open Anyway**. Authenticate if prompted, then confirm **Open** or **Open Anyway**. macOS remembers this exception for the app.
+
+The button appears for about an hour after a blocked launch. If that time has passed, try opening the app again. On a managed Mac, IT may restrict this option. If it's unavailable, contact IT. See [Apple's guidance on opening apps safely](https://support.apple.com/en-us/102445).
 
 ## Review findings
 

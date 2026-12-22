@@ -180,16 +180,33 @@ jobs:
           if [[ "$NOTARIZED" == true ]]; then
             signing="Signed with Developer ID and notarized by Apple."
           else
-            signing="Ad hoc signature only. This build has no Apple notarization. Gatekeeper may block it. Follow your organization's policy and [Apple’s guidance](https://support.apple.com/en-us/102445)."
+            signing="This free build uses an ad hoc signature and has no Apple notarization. macOS may block the first launch."
           fi
-          gh release create "$TAG" "$image" "$image.sha256" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "DLP Watch $VERSION" --notes-file - <<EOF
-          For macOS 14 or later on Apple silicon and Intel. Monitoring requires a readable, compatible local Microsoft DLP store.
+          cat > release-notes.md <<EOF
+          ## Install on another Mac
+
+          For macOS 14 or later on Apple silicon and Intel. You do not need an Apple Developer account. Monitoring requires a readable, compatible Microsoft DLP store on that Mac.
 
           $signing
 
-          1. Download \`$image\` and \`$image.sha256\` into the same folder.
-          2. In that folder, run \`shasum -a 256 -c $image.sha256\` and check for \`OK\`.
-          3. Quit any running copy, open the disk image, drag DLPWatch to Applications and eject the disk image.
-          4. Launch DLPWatch from Applications. Look for its shield in the menu bar.
+          1. **Get both files.** Download \`$image\` and \`$image.sha256\` from **Assets** into the same folder.
+          2. **Verify the download.** In Terminal, go to that folder (for example, run \`cd ~/Downloads\`) and run \`shasum -a 256 -c $image.sha256\`. Continue only if it prints \`$image: OK\`.
+          3. **Install the app.** Quit any running copy. Open the DMG, drag **DLPWatch** to **Applications**, then eject the disk image.
+          4. **Open the app.** In Finder, go to **Applications** and double-click **DLPWatch**. Look for the shield in the menu bar. Click it and choose **Settings → Test banner** to try an alert.
           EOF
+          if [[ "$NOTARIZED" != true ]]; then
+            cat >> release-notes.md <<'EOF'
+
+          ### If macOS can't verify DLPWatch
+
+          Only use **Open Anyway** if you trust the source, the checksum passed and your organization's policy allows it. **Stop** if macOS detects malware or says the app is damaged or will harm your Mac.
+
+          1. After trying to open **DLPWatch** from **Applications**, dismiss the verification warning.
+          2. Open **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security**.
+          3. Find the message about **DLPWatch** and click **Open Anyway**. Authenticate if prompted, then confirm **Open** or **Open Anyway**. macOS remembers this exception for the app.
+
+          The button appears for about an hour after a blocked launch. If that time has passed, try opening the app again. On a managed Mac, IT may restrict this option. If it's unavailable, contact IT. See [Apple's guidance on opening apps safely](https://support.apple.com/en-us/102445).
+          EOF
+          fi
+          gh release create "$TAG" "$image" "$image.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "DLP Watch $VERSION" --notes-file release-notes.md
