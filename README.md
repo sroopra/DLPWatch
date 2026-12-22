@@ -2,9 +2,9 @@
 
 [![Build and release](https://github.com/sroopra/DLPWatch/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/sroopra/DLPWatch/actions/workflows/release.yml)
 
-DLP Watch is a macOS menu bar app that alerts you to new high-confidence findings in Microsoft's local DLP records. It reads a compatible store on this Mac, keeps the first scan quiet and shows only a count in banners.
+DLP Watch is an independent macOS menu bar app that alerts you to new high-confidence findings in Microsoft's local data loss prevention (DLP) records. It reads a compatible store on your Mac, keeps the first scan quiet and shows only a count in banners.
 
-[Download the latest release](https://github.com/sroopra/DLPWatch/releases/latest) · [Build and release guide](docs/RELEASING.md)
+**[Download the latest release](https://github.com/sroopra/DLPWatch/releases/latest)** · [Install on another Mac](#install-on-another-mac) · [Browse the Swift source](Sources/) · [Build from source](docs/RELEASING.md)
 
 <p>
   <img src="docs/findings.png" width="360" alt="Unread findings sorted by marker date with confidence scores in light mode">
@@ -17,7 +17,7 @@ DLP Watch is a macOS menu bar app that alerts you to new high-confidence finding
 
 You can install DLP Watch for free without an Apple Developer account. It runs on Apple silicon and Intel Macs with macOS 14 or later. Each Mac needs its own readable, compatible Microsoft DLP store for monitoring. DLP Watch does not install or configure Microsoft DLP.
 
-1. **Get both files.** Download the DMG and its matching `.sha256` file from the [latest release](https://github.com/sroopra/DLPWatch/releases/latest). This repository is private. If the recipient has no access, send both files through a trusted, approved channel.
+1. **Get both files.** Under **Assets** on the [latest release](https://github.com/sroopra/DLPWatch/releases/latest), download the DMG and its matching `.sha256` file. For v1.1, the direct links are [DLPWatch-1.1.dmg](https://github.com/sroopra/DLPWatch/releases/download/v1.1/DLPWatch-1.1.dmg) and [DLPWatch-1.1.dmg.sha256](https://github.com/sroopra/DLPWatch/releases/download/v1.1/DLPWatch-1.1.dmg.sha256).
 2. **Verify the download.** Save both files in the same folder. In Terminal, go to that folder (for example, run `cd ~/Downloads`) and use the checksum command from the release notes. For v1.1, run `shasum -a 256 -c DLPWatch-1.1.dmg.sha256`. Continue only if it prints `DLPWatch-1.1.dmg: OK`.
 3. **Install the app.** Quit any running copy. Open the DMG, drag **DLPWatch** to **Applications**, then eject the disk image.
 4. **Open the app.** In Finder, go to **Applications** and double-click **DLPWatch**. Look for the shield in the menu bar. If macOS blocks the first launch, see below.
@@ -66,3 +66,7 @@ For a one-time read-only check, run the installed executable with `--check`. Thi
 ```
 
 To build from source, run `./build.sh` with a recent Swift toolchain and macOS SDK. The tests use temporary synthetic data and work without Microsoft DLP. See the [build and release guide](docs/RELEASING.md) to create the disk image or configure GitHub Actions.
+
+## Reporting a problem
+
+[Issues](https://github.com/sroopra/DLPWatch/issues) are public. Include your macOS version, DLP Watch version and steps to reproduce the problem using made-up examples. Keep real filenames, paths, findings, screenshots of live data, databases and watch history out of reports.

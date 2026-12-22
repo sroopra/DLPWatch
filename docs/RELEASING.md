@@ -14,7 +14,9 @@ The default output uses an ad hoc signature and has no Apple notarization. For a
 
 [Build and release](../.github/workflows/release.yml) runs on branch pushes, pull requests, manual dispatches and pushes of tags beginning with `v`. The macOS job builds and verifies the DMG and uploads it with the checksum as a 14-day Actions artifact. Branch, PR and ordinary manual builds use ad hoc signing.
 
-A matching version tag push also triggers a separate publish job. This job verifies the checksum and tag commit and publishes the two files to GitHub Releases. It has repository contents write permission. The build job has read permission. The repository stays private.
+A matching version tag push also triggers a separate publish job. This job verifies the checksum and tag commit and publishes the two files to [GitHub Releases](https://github.com/sroopra/DLPWatch/releases). It has repository contents write permission. The build job has read permission.
+
+Share the [latest release](https://github.com/sroopra/DLPWatch/releases/latest) for the DMG, its checksum and the matching source archives. Release files and Actions logs are public. Use synthetic fixtures and keep live DLP records, filenames, local state and signing credentials out of build output.
 
 1. Update `CFBundleShortVersionString` and increment `CFBundleVersion` in `Info.plist`. Refresh the versioned examples in the documentation.
 2. Run `./package.sh`, review the changes and get the branch and main builds green.
